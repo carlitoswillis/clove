@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>__LABEL_PREFIX__.clove-watchdog</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>__CLOVE_ROOT__/bin/clove-watchdog.sh</string>
+  </array>
+  <!-- At login and every 60 s. -->
+  <key>RunAtLoad</key><true/>
+  <key>StartInterval</key><integer>60</integer>
+  <key>StandardErrorPath</key><string>__STATE_DIR__/watchdog-agent.err</string>
+</dict>
+</plist>

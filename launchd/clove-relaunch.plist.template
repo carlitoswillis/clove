@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>__LABEL_PREFIX__.clove-relaunch</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>__CLOVE_ROOT__/bin/clove-relaunch.sh</string>
+  </array>
+  <!-- Once a day: ends the tmux session; the watchdog starts a fresh conversation. Pick an hour
+       that is clear of anything else you schedule. -->
+  <key>StartCalendarInterval</key>
+  <dict><key>Hour</key><integer>__RELAUNCH_HOUR__</integer><key>Minute</key><integer>0</integer></dict>
+  <key>StandardErrorPath</key><string>__STATE_DIR__/relaunch-agent.err</string>
+</dict>
+</plist>

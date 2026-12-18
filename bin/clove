@@ -1,0 +1,51 @@
+#!/bin/zsh
+# Control the always-on session from your own terminal.
+#   clove status          paused or not, session state, recent watchdog log
+#   clove pause [--stop]  stop the watchdog from relaunching; --stop also ends the running session
+#   clove resume          lift the pause; the watchdog brings the session back within a minute
+#   clove restart         end the session now; the watchdog starts a fresh conversation
+#   clove attach          attach this terminal to the tmux session (detach with Ctrl-b d)
+#   clove logs            follow the watchdog log
+#   clove health          run the health check once as a dry run (prints, sends nothing)
+#   clove doctor          run bin/doctor
+# The session itself is not allowed to run pause/resume/restart (see bin/clove-guard.mjs).
+export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
+HERE="${0:A:h}"
+source "$HERE/clove-lib.sh"
+
+case "$1" in
+  status)
+    if [[ -f "$PAUSE" ]]; then echo "watchdog: PAUSED ($PAUSE exists)"; else echo "watchdog: active"; fi
+    st="$(clove_state)"
+    echo "session:  $st (tmux '$SESSION')"
+    [[ "$st" == live ]] && { [[ -n "$($TMUX_BIN list-clients -t "$SESSION" 2>/dev/null)" ]] && echo "window:   attached" || echo "window:   none attached"; }
+    echo "launches: $(launches_in_window) in the last $(( ${CLOVE_LAUNCH_WINDOW_S:-1800} / 60 )) min (backoff at ${CLOVE_MAX_LAUNCHES:-5})"
+    for a in session watchdog relaunch; do
+      $LAUNCHCTL print "$(agent_target $a)" >/dev/null 2>&1 && echo "agent:    $LABEL_PREFIX.clove-$a loaded" || echo "agent:    $LABEL_PREFIX.clove-$a NOT loaded"
+    done
+    [[ -f "$WLOG" ]] && { echo "--- last watchdog lines"; tail -5 "$WLOG"; }
+    exit 0
+    ;;
+  pause)
+    touch "$PAUSE"; echo "paused: the watchdog will not relaunch ($PAUSE)"
+    if [[ "$2" == --stop ]]; then
+      $TMUX_BIN kill-session -t "$SESSION" 2>/dev/null && echo "session ended" || echo "no session was running"
+    else
+      echo "the running session, if any, keeps answering; add --stop to end it too"
+    fi
+    ;;
+  resume)
+    rm -f "$PAUSE" "$LAUNCHES.tripped"
+    $LAUNCHCTL kickstart "$(agent_target watchdog)" >/dev/null 2>&1
+    echo "resumed: the watchdog relaunches the session within about a minute"
+    ;;
+  restart)
+    [[ -f "$PAUSE" ]] && echo "note: paused, so nothing will relaunch it until 'clove resume'"
+    $TMUX_BIN kill-session -t "$SESSION" 2>/dev/null && echo "session ended; the watchdog starts a fresh one within about a minute" || echo "no session was running"
+    ;;
+  attach) exec $TMUX_BIN attach -t "$SESSION" ;;
+  logs) exec tail -n 30 -f "$WLOG" ;;
+  health) exec "$(command -v node || echo /opt/homebrew/bin/node)" --no-warnings "$HERE/clove-health.mjs" --dry-run ;;
+  doctor) exec "$HERE/doctor" ;;
+  *) sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+esac

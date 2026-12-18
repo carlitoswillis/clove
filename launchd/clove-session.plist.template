@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>__LABEL_PREFIX__.clove-session</string>
+  <!-- Opens a terminal window that runs the launcher. The terminal app holds Full Disk Access, and
+       this osascript holds the Automation grant for it, which is why the watchdog kicks this agent
+       instead of opening a window itself. Manual only (RunAtLoad false): the watchdog decides when. -->
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/bin/osascript</string>
+    <string>-e</string>
+    <string>if application "iTerm" is not running then do shell script "open -a iTerm"
+delay 5
+tell application "iTerm"
+  set w to (create window with default profile command "__CLOVE_ROOT__/bin/clove-session.sh")
+  tell current session of w
+    set name to "__SESSION__ (always-on session)"
+    set columns to 120
+    set rows to 40
+  end tell
+end tell</string>
+  </array>
+  <key>RunAtLoad</key><false/>
+  <key>StandardErrorPath</key><string>__STATE_DIR__/session-agent.err</string>
+</dict>
+</plist>

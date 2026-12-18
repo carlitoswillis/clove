@@ -1,0 +1,32 @@
+# Your own configuration: never commit these
+.env
+.env.*
+!.env.example
+config/clove-*
+!config/*.example.*
+
+# Rendered LaunchAgents (bin/setup writes them straight to ~/Library/LaunchAgents).
+# Only the templates in launchd/ are tracked.
+*.plist
+
+# Logs and state, in case CLOVE_STATE is pointed inside the repo
+state/
+*.log
+*.err
+launches
+launching
+watchdog.beat
+health.json
+health-*.json
+catchup.json
+access.json
+.clove.paused
+
+# Never keep copies of the Messages database, or any database, here
+chat.db*
+*.db
+*.db-*
+*.sqlite*
+
+node_modules/
+.DS_Store

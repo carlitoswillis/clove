@@ -1,6 +1,6 @@
 // A synthetic Messages database with just the columns the scripts read. All content is invented.
 import { DatabaseSync } from 'node:sqlite';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -9,6 +9,7 @@ export const appleNs = (ms) => BigInt((ms - APPLE_EPOCH_MS) * 1e6);
 
 export function chatDb() {
   const dir = mkdtempSync(join(tmpdir(), 'clove-db-'));
+  process.on('exit', () => rmSync(dir, { recursive: true, force: true }));
   const file = join(dir, 'chat.db');
   const db = new DatabaseSync(file);
   db.exec(`

@@ -1,7 +1,7 @@
 // A throwaway world for the shell scripts: the real scripts run against fake tmux / pgrep / launchctl
 // binaries, a temp HOME and a temp state folder. Nothing here touches a real session or launchd.
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync, readFileSync, existsSync, mkdirSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, readFileSync, existsSync, mkdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -17,6 +17,7 @@ export const now = () => Math.floor(Date.now() / 1000);
  */
 export function world({ exists = true, age = 600, child = true, clients = false, chan = false, newSession = 0 } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'clove-test-'));
+  process.on('exit', () => rmSync(dir, { recursive: true, force: true }));
   const fake = join(dir, 'fake'); mkdirSync(fake);
   const home = join(dir, 'home'); mkdirSync(join(home, '.Trash'), { recursive: true });
   const state = join(dir, 'state'); mkdirSync(state);

@@ -1,0 +1,86 @@
+#!/bin/zsh
+# Install or update the always-on session on this Mac. Safe to run again at any time.
+#   bin/setup             check prerequisites, create .env and config, install and load the LaunchAgents
+#   bin/setup --dry-run   show every step, write nothing, load nothing
+#   bin/setup --paused    install with the pause file in place, so nothing starts until `bin/clove resume`
+#   bin/setup --no-load   write the files but do not load the LaunchAgents
+#   bin/setup --force     re-render config/clove-settings.json even if it exists
+# It writes only: .env and config/ in this folder, four plists in ~/Library/LaunchAgents, and the
+# state folder. It never touches your Claude Code settings, the plugin, or Messages.
+export PATH="$HOME/.bun/bin:/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:/usr/bin:/bin:$PATH"
+HERE="${0:A:h}"; ROOT="${HERE:h}"
+DRY=0; PAUSED=0; LOAD=1; FORCE=0
+for a in "$@"; do case "$a" in
+  --dry-run) DRY=1;; --paused) PAUSED=1;; --no-load) LOAD=0;; --force) FORCE=1;;
+  *) sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit 1;;
+esac; done
+say() { print -r -- "$*"; }
+do_() { if (( DRY )); then say "  would: $*"; else say "  $*"; "$@"; fi; }
+fail() { say "setup: $*"; exit 1; }
+
+[[ "$(uname)" == Darwin ]] || fail "macOS only (Messages, launchd)"
+[[ "$ROOT" == *[[:space:]\"\&\<\>]* ]] && fail "the repo path contains a space or one of \" & < >; move it somewhere simpler"
+
+say "1. prerequisites"
+missing=0
+for c in tmux node claude; do
+  if command -v $c >/dev/null; then say "  ok      $c"; else say "  MISSING $c"; missing=1; fi
+done
+if command -v node >/dev/null && ! node --no-warnings -e 'require("node:sqlite")' 2>/dev/null; then say "  MISSING node 22.5 or newer (node:sqlite)"; missing=1; fi
+[[ -d /Applications/iTerm.app || -d "$HOME/Applications/iTerm.app" ]] && say "  ok      iTerm" || { say "  MISSING iTerm (the session window; see docs/architecture.md to adapt another terminal)"; missing=1; }
+(( missing && ! DRY )) && fail "install what is missing, then run bin/setup again"
+
+say "2. configuration"
+if [[ -f "$ROOT/.env" ]]; then say "  ok      .env exists (left as is)"; else do_ cp "$ROOT/.env.example" "$ROOT/.env"; fi
+# In a dry run without a .env, read the defaults from the example instead.
+[[ -f "$ROOT/.env" ]] || export CLOVE_ENV_FILE="$ROOT/.env.example"
+source "$HERE/clove-lib.sh"
+[[ "$LABEL_PREFIX" =~ '^[A-Za-z0-9.-]+$' ]] || fail "CLOVE_LABEL_PREFIX may only contain letters, digits, dots and dashes"
+[[ "$SESSION" =~ '^[A-Za-z0-9_-]+$' ]] || fail "CLOVE_SESSION may only contain letters, digits, _ and -"
+HOUR="${CLOVE_RELAUNCH_HOUR:-5}"
+[[ "$HOUR" == <0-23> ]] || fail "CLOVE_RELAUNCH_HOUR must be 0-23"
+NODE="$(command -v node || echo /opt/homebrew/bin/node)"
+LA_DIR="${CLOVE_LAUNCH_AGENTS_DIR:-$HOME/Library/LaunchAgents}"
+render() { # render <template> <destination>
+  sed -e "s|__CLOVE_ROOT__|$ROOT|g" -e "s|__LABEL_PREFIX__|$LABEL_PREFIX|g" -e "s|__STATE_DIR__|$CLOVE_STATE|g" \
+      -e "s|__PAUSE_FILE__|$PAUSE|g" -e "s|__HOME__|$HOME|g" -e "s|__NODE__|$NODE|g" \
+      -e "s|__SESSION__|$SESSION|g" -e "s|__RELAUNCH_HOUR__|$HOUR|g" "$1" > "$2"
+}
+SETTINGS="$ROOT/config/clove-settings.json"; BRIEFING="$ROOT/config/clove-briefing.md"
+if [[ -f "$SETTINGS" && $FORCE == 0 ]]; then say "  ok      config/clove-settings.json exists (--force re-renders it)"
+elif (( DRY )); then say "  would: render config/settings.example.json -> config/clove-settings.json"
+else render "$ROOT/config/settings.example.json" "$SETTINGS"; say "  rendered config/clove-settings.json"; fi
+if [[ -f "$BRIEFING" ]]; then say "  ok      config/clove-briefing.md exists (left as is)"; else do_ cp "$ROOT/config/briefing.example.md" "$BRIEFING"; fi
+do_ mkdir -p "$CLOVE_STATE" "$LA_DIR"
+
+say "3. LaunchAgents ($LABEL_PREFIX.clove-*)"
+(( PAUSED )) && do_ touch "$PAUSE"
+# The watchdog goes last: it starts work as soon as it loads.
+for a in session relaunch health watchdog; do
+  dest="$LA_DIR/$LABEL_PREFIX.clove-$a.plist"
+  if (( DRY )); then say "  would: render launchd/clove-$a.plist.template -> $dest"
+  else render "$ROOT/launchd/clove-$a.plist.template" "$dest"; plutil -lint "$dest" >/dev/null || fail "rendered plist is invalid: $dest"; say "  wrote $dest"; fi
+  if (( LOAD )); then
+    t="$(agent_target $a)"
+    # enable BEFORE bootstrap: a label that was ever disabled makes bootstrap fail with
+    # "Bootstrap failed: 5: Input/output error" until it is enabled again.
+    if (( DRY )); then say "  would: launchctl bootout $t; launchctl enable $t; launchctl bootstrap gui/$(id -u) $dest"
+    else
+      $LAUNCHCTL bootout "$t" 2>/dev/null
+      $LAUNCHCTL enable "$t"
+      $LAUNCHCTL bootstrap "gui/$(id -u)" "$dest" || fail "could not load $t (see docs/troubleshooting.md)"
+      say "  loaded $t"
+    fi
+  fi
+done
+
+say ""
+if (( DRY )); then say "dry run: nothing was written or loaded."; exit 0; fi
+say "Done. Next:"
+say "  - edit config/clove-briefing.md (who you are, how it should behave)"
+say "  - grant Full Disk Access to iTerm, and allow the first Automation prompt"
+say "  - run bin/doctor"
+(( LOAD )) || say "  - the LaunchAgents were not loaded (--no-load); run bin/setup again without it"
+(( PAUSED )) && say "  - paused: run bin/clove resume when you are ready"
+(( LOAD && ! PAUSED )) && say "The watchdog opens the session window within about a minute."
+exit 0

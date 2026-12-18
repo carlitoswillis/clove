@@ -1,0 +1,103 @@
+#!/bin/zsh
+# Preflight and health report. Read-only: it changes nothing and sends nothing.
+#   bin/doctor
+# Each line is PASS, FAIL, WARN or SKIP (cannot be checked from here). Exit code 1 if anything FAILs.
+# It prints counts and states only, never handles, numbers or message text.
+export PATH="$HOME/.bun/bin:/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:/usr/bin:/bin:$PATH"
+HERE="${0:A:h}"
+source "$HERE/clove-lib.sh"
+fails=0
+pass() { print -r -- "PASS  $*"; }
+fail() { print -r -- "FAIL  $*"; fails=$(( fails + 1 )); }
+warn() { print -r -- "WARN  $*"; }
+skip() { print -r -- "SKIP  $*"; }
+age_s() { [[ -e "$1" ]] && echo $(( $(now_s) - $(stat -f %m "$1") )) || echo -1; }
+
+print -r -- "== tools"
+[[ "$(uname)" == Darwin ]] && pass "macOS $(sw_vers -productVersion 2>/dev/null)" || fail "not macOS"
+for c in tmux claude; do command -v $c >/dev/null && pass "$c found" || fail "$c not found on PATH"; done
+if command -v node >/dev/null; then
+  node --no-warnings -e 'require("node:sqlite")' 2>/dev/null && pass "node $(node --version) with node:sqlite" || fail "node $(node --version) is too old (need 22.5+ for node:sqlite)"
+else fail "node not found on PATH"; fi
+command -v bun >/dev/null && pass "bun found (the channel plugin runs on it)" || warn "bun not found on PATH (the iMessage channel plugin needs it)"
+[[ -d /Applications/iTerm.app || -d "$HOME/Applications/iTerm.app" ]] && pass "iTerm installed" || fail "iTerm not installed"
+
+print -r -- "== configuration"
+[[ -f "$CLOVE_ROOT/.env" ]] && pass ".env present" || warn ".env missing (defaults in use; run bin/setup)"
+S="${CLOVE_SETTINGS:-$CLOVE_ROOT/config/clove-settings.json}"; B="${CLOVE_BRIEFING:-$CLOVE_ROOT/config/clove-briefing.md}"
+if [[ -f "$S" ]]; then
+  node -e 'JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"))' "$S" 2>/dev/null && pass "settings file parses (guard hook + deny rules)" || fail "settings file is not valid JSON: $S"
+else fail "settings file missing (run bin/setup): the session would start WITHOUT the guard"; fi
+if [[ -f "$B" ]]; then
+  cmp -s "$B" "$CLOVE_ROOT/config/briefing.example.md" && warn "briefing is still the unedited example" || pass "briefing present"
+else warn "briefing missing (run bin/setup)"; fi
+[[ "${CLOVE_PERMISSION_MODE:-auto}" == auto ]] && warn "permission mode is auto: it acts without asking (see docs/security.md)" || pass "permission mode: ${CLOVE_PERMISSION_MODE}"
+
+print -r -- "== Messages access"
+PLUG=(${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/cache/*/imessage(N))
+(( ${#PLUG} )) && pass "iMessage channel plugin found" || fail "iMessage channel plugin not found under the Claude Code plugin cache"
+ACCESS="${IMESSAGE_STATE_DIR:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/channels/imessage}/access.json"
+if [[ -f "$ACCESS" ]]; then
+  n="$(node -e 'const a=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).allowFrom;console.log(Array.isArray(a)?a.length:0)' "$ACCESS" 2>/dev/null || echo "?")"
+  case "$n" in
+    0) warn "allowlist is empty: only a self-chat can reach the session";;
+    1) pass "allowlist has 1 handle";;
+    \?) fail "allowlist file is unreadable: $ACCESS";;
+    *) warn "allowlist has $n handles: every one of them can act through the session";;
+  esac
+else warn "no allowlist file yet (the plugin creates it; see its /imessage:access skill)"; fi
+DB="${IMESSAGE_CHAT_DB:-$HOME/Library/Messages/chat.db}"
+if node --no-warnings -e 'const {DatabaseSync}=require("node:sqlite");new DatabaseSync(process.argv[1],{readOnly:true}).prepare("SELECT 1 FROM message LIMIT 1").get()' "$DB" 2>/dev/null; then
+  pass "this terminal can read the Messages database (Full Disk Access)"
+else
+  fail "this terminal cannot read the Messages database: grant Full Disk Access to the terminal app"
+fi
+skip "Full Disk Access of launchd jobs (health check): cannot check from here; see the delivery line below"
+skip "Automation grants (osascript -> iTerm, plugin -> Messages): cannot check without triggering a prompt"
+
+print -r -- "== launchd"
+DISABLED="$($LAUNCHCTL print-disabled "gui/$(id -u)" 2>/dev/null)"
+for a in session watchdog relaunch health; do
+  l="$LABEL_PREFIX.clove-$a"
+  if [[ "$DISABLED" == *"\"$l\" => disabled"* || "$DISABLED" == *"\"$l\" => true"* ]]; then
+    fail "$l is disabled (launchctl enable $(agent_target $a), then bin/setup)"
+  elif $LAUNCHCTL print "$(agent_target $a)" >/dev/null 2>&1; then pass "$l loaded"
+  else fail "$l not loaded (run bin/setup)"; fi
+done
+b=$(age_s "$CLOVE_STATE/watchdog.beat")
+if (( b < 0 )); then fail "watchdog has never run"
+elif (( b > 180 )); then fail "watchdog heartbeat is ${b}s old (expected under 60s)"
+else pass "watchdog heartbeat ${b}s ago"; fi
+
+print -r -- "== session"
+if [[ -f "$PAUSE" ]]; then warn "paused ($PAUSE exists): nothing will be relaunched"; fi
+st="$(clove_state)"
+case "$st" in
+  live) pass "session live in tmux '$SESSION'";;
+  starting) warn "session is starting";;
+  *) [[ -f "$PAUSE" ]] && warn "session $st (paused)" || fail "session $st";;
+esac
+[[ -f "$LAUNCHES.tripped" && "$st" != live ]] && fail "crash-loop breaker tripped: $(launches_in_window) launches in the window (see $CLOVE_STATE/launch.log)"
+[[ "$st" != live ]] && clove_channel_proc && warn "another claude is running with --channels: the launcher refuses to start a second listener"
+
+print -r -- "== health alerts"
+HJ="$CLOVE_STATE/health.json"
+h=$(age_s "$HJ")
+if (( h < 0 )); then warn "health check has never run"
+elif (( h > 600 )); then fail "health check last ran ${h}s ago (expected every 120s)"
+else
+  pass "health check ran ${h}s ago"
+  d="$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).delivery||"")' "$HJ" 2>/dev/null)"
+  [[ "$d" == checked ]] && pass "delivery scan can read the Messages database" || warn "delivery scan: ${d:-unknown} (grant Full Disk Access to the node binary to enable it)"
+fi
+[[ -n "$CLOVE_ALERT_CMD$CLOVE_ALERT_URL" ]] && pass "alert destination configured" || warn "no alert destination (CLOVE_ALERT_CMD / CLOVE_ALERT_URL): alerts only reach health.log"
+
+print -r -- "== local-model mode (optional)"
+O="${CLOVE_OLLAMA_URL:-http://127.0.0.1:11434}"; M="${CLOVE_LOCAL_MODEL:-gemma2:2b}"
+if tags="$(curl -s -m 3 "$O/api/tags" 2>/dev/null)" && [[ -n "$tags" ]]; then
+  [[ "$tags" == *"\"$M\""* ]] && pass "ollama is up and has $M" || warn "ollama is up but $M is not pulled"
+else skip "ollama not reachable (only needed for bin/clove-local.sh)"; fi
+
+print -r -- ""
+if (( fails )); then print -r -- "$fails check(s) failed."; exit 1; fi
+print -r -- "All checks passed."

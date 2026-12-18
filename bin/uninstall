@@ -1,0 +1,22 @@
+#!/bin/zsh
+# Stop and remove the LaunchAgents. Your .env, config and state are left alone.
+#   bin/uninstall             unload the four agents, move their plists to the Trash, end the session
+#   bin/uninstall --dry-run   show what would happen
+export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
+HERE="${0:A:h}"
+source "$HERE/clove-lib.sh"
+DRY=0; [[ "$1" == --dry-run ]] && DRY=1
+do_() { if (( DRY )); then print -r -- "would: $*"; else print -r -- "$*"; "$@"; fi; }
+LA_DIR="${CLOVE_LAUNCH_AGENTS_DIR:-$HOME/Library/LaunchAgents}"
+for a in watchdog health relaunch session; do
+  do_ $LAUNCHCTL bootout "$(agent_target $a)" 2>/dev/null
+  f="$LA_DIR/$LABEL_PREFIX.clove-$a.plist"
+  [[ -f "$f" ]] && do_ mv "$f" "$HOME/.Trash/$LABEL_PREFIX.clove-$a.$(date +%s).plist"
+done
+$TMUX_BIN has-session -t "$SESSION" 2>/dev/null && do_ $TMUX_BIN kill-session -t "$SESSION"
+print -r -- ""
+print -r -- "Left in place (remove by hand if you want a clean slate):"
+print -r -- "  $CLOVE_STATE   logs, launch stamps, session list, health state"
+print -r -- "  $CLOVE_ROOT/.env and config/clove-*   your configuration"
+[[ -f "$PAUSE" ]] && print -r -- "  $PAUSE   pause file"
+exit 0

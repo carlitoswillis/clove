@@ -1,0 +1,30 @@
+name: ci
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # The shell scripts are zsh, which ShellCheck does not parse, so syntax is checked with zsh -n.
+      - name: Syntax (zsh -n, node --check)
+        run: npm run check
+      - name: Tests
+        run: npm test
+      - name: Render and lint the LaunchAgents and settings
+        run: |
+          brew list tmux >/dev/null 2>&1 || brew install tmux
+          out="$RUNNER_TEMP/render"
+          mkdir -p "$out/la" "$out/state"
+          # setup stops when a prerequisite is missing; CI has no claude or iTerm, so stub the checks' targets
+          mkdir -p "$out/bin" "$HOME/Applications/iTerm.app"
+          printf '#!/bin/sh\nexit 0\n' > "$out/bin/claude" && chmod +x "$out/bin/claude"
+          PATH="$out/bin:$PATH" CLOVE_LAUNCH_AGENTS_DIR="$out/la" CLOVE_STATE="$out/state" bin/setup --no-load
+          plutil -lint "$out"/la/*.plist
+          node -e 'JSON.parse(require("fs").readFileSync("config/clove-settings.json","utf8"))'

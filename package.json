@@ -1,0 +1,13 @@
+{
+  "name": "clove",
+  "version": "0.1.0",
+  "private": true,
+  "description": "An always-on assistant you text over iMessage: a Claude Code session kept alive by launchd.",
+  "license": "MIT",
+  "type": "module",
+  "engines": { "node": ">=22.5" },
+  "scripts": {
+    "test": "node --no-warnings --test",
+    "check": "for f in bin/*.mjs; do node --check \"$f\" || exit 1; done; for f in bin/clove bin/setup bin/doctor bin/uninstall bin/*.sh; do zsh -n \"$f\" || exit 1; done"
+  }
+}

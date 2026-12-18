@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>__LABEL_PREFIX__.clove-health</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>__NODE__</string>
+    <string>--no-warnings</string>
+    <string>__CLOVE_ROOT__/bin/clove-health.mjs</string>
+  </array>
+  <!-- Every 2 minutes. The delivery scan reads the Messages database, which a launchd job can only do
+       if the node binary above has Full Disk Access; without it the session check still runs. -->
+  <key>StartInterval</key><integer>120</integer>
+  <key>StandardOutPath</key><string>/dev/null</string>
+  <key>StandardErrorPath</key><string>__STATE_DIR__/health-agent.err</string>
+</dict>
+</plist>

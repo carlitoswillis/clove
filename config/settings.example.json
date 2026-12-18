@@ -1,0 +1,27 @@
+{
+  "permissions": {
+    "deny": [
+      "Edit(/__CLOVE_ROOT__/bin/**)",
+      "Edit(/__CLOVE_ROOT__/config/**)",
+      "Edit(/__CLOVE_ROOT__/launchd/**)",
+      "Edit(/__CLOVE_ROOT__/.env)",
+      "Edit(/__PAUSE_FILE__)",
+      "Edit(/__STATE_DIR__/**)",
+      "Edit(/__HOME__/Library/LaunchAgents/__LABEL_PREFIX__.clove-*.plist)",
+      "Edit(/__HOME__/.claude/settings.json)",
+      "Edit(/__HOME__/.claude/settings.local.json)",
+      "Edit(/__HOME__/.claude/CLAUDE.md)",
+      "Edit(/__HOME__/.claude/channels/**)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|Edit|Write|MultiEdit|NotebookEdit",
+        "hooks": [
+          { "type": "command", "command": "__NODE__ --no-warnings __CLOVE_ROOT__/bin/clove-guard.mjs" }
+        ]
+      }
+    ]
+  }
+}
